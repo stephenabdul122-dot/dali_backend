@@ -38,7 +38,7 @@ def parse_args():
                         help='Batch size')
     parser.add_argument('--n_iter', type=int, required=False, default=-1,
                         help='Number of iterations , with `batch_size` size')
-    parser.add_argument('--model_name', type=str, required=False, default="dali_backend",
+    parser.add_argument('--model_name', type=str, required=False, default="dali_identity",
                         help='Model name')
     return parser.parse_args()
 
