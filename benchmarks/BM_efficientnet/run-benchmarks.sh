@@ -23,18 +23,14 @@
 
 load_models() {
   echo "Loading models..."
-  python scripts/model-loader.py -u "${GRPC_ADDR}" load -m preprocessing
-  python scripts/model-loader.py -u "${GRPC_ADDR}" load -m efficientnet-b0
-  python scripts/model-loader.py -u "${GRPC_ADDR}" load -m efficientnet_ensemble
+  python scripts/model-loader.py -u "${GRPC_ADDR}" load -m efficientnet_ensemble_gpu
   sleep 5
   echo "...models loaded"
 }
 
 unload_models() {
   echo "Unloading models..."
-  python scripts/model-loader.py -u "${GRPC_ADDR}" unload -m preprocessing
-  python scripts/model-loader.py -u "${GRPC_ADDR}" unload -m efficientnet-b0
-  python scripts/model-loader.py -u "${GRPC_ADDR}" unload -m efficientnet_ensemble
+  python scripts/model-loader.py -u "${GRPC_ADDR}" unload -m efficientnet_ensemble_gpu
   sleep 5
   echo "...models unloaded"
 }
@@ -58,7 +54,7 @@ PERF_ANALYZER_ARGS="-i grpc -u $GRPC_ADDR -p$TIME_WINDOW --verbose-csv --collect
 INPUT_NAME="INPUT"
 BENCH_DIR="bench-$(date +%Y%m%d_%H%M%S)"
 
-mkdir -p "$BENCH_DIR"
+mkdir -p "$BENCH_DIR/gpu"
 
 echo "Batch size set: $BATCH_SIZES"
 for BS in "${BATCH_SIZES[@]}"; do
@@ -66,11 +62,11 @@ for BS in "${BATCH_SIZES[@]}"; do
 done
 
 for BS in "${BATCH_SIZES[@]}"; do
-  echo "Efficientnet Benchmark. Batch size: $BS"
+  echo "Benchmarking GPU preprocessing. Batch size: $BS"
   load_models
-  perf_analyzer $PERF_ANALYZER_ARGS -m efficientnet_ensemble --input-data test_sample --shape $INPUT_NAME:$(stat --printf="%s" test_sample/$INPUT_NAME) --concurrency-range=$CONCURRENCY_RANGE -b "$BS" -f "$BENCH_DIR/report-$BS.csv"
+  perf_analyzer $PERF_ANALYZER_ARGS -m efficientnet_ensemble_gpu --input-data test_sample --shape $INPUT_NAME:$(stat --printf="%s" test_sample/$INPUT_NAME) --concurrency-range=$CONCURRENCY_RANGE -b "$BS" -f "$BENCH_DIR/gpu/report-$BS.csv"
   unload_models
 done
 
 pip install -U pandas
-python scripts/concatenate_results.py -p "$BENCH_DIR"
+python scripts/concatenate_results.py -p "$BENCH_DIR/gpu"
