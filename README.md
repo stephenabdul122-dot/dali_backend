@@ -1,223 +1,119 @@
-# DALI TRITON Backend
+# NVIDIA DALI Triton Backend
 
-<!---->
+A Triton Inference Server backend that integrates NVIDIA DALI pipelines inside the Triton model execution flow.
 
-This repository contains code for DALI Backend for Triton Inference Server.
+This repository builds a shared Triton backend library for DALI, downloads the proper DALI wheel by default, and supports both GPU-enabled preprocessing and system-installed DALI packages.
 
-![alt text](dali.png)
+## Features
 
-**NVIDIA DALI (R)**, the Data Loading Library, is a collection of highly optimized building blocks,
-and an execution engine, to accelerate the pre-processing of the input data for deep learning applications.
-DALI provides both the performance and the flexibility to accelerate different data pipelines as one library.
-This library can then be easily integrated into different deep learning training and inference applications,
-regardless of used deep learning framework.
+- Triton backend for NVIDIA DALI preprocessing and data augmentation
+- GPU support via CUDA
+- Automatic or manual DALI wheel selection
+- Configurable DALI backend parameters for Triton
+- Unit tests using Catch2
+- Sample benchmark and QA scenarios included
 
-To find out more about DALI please refer to our [main page](https://developer.nvidia.com/DALI).
-[Getting started](https://docs.nvidia.com/deeplearning/dali/user-guide/docs/examples/getting_started.html)
-and [Tutorials](https://docs.nvidia.com/deeplearning/dali/user-guide/docs/examples/index.html)
-will guide you through your first steps and [Supported operations](https://docs.nvidia.com/deeplearning/dali/user-guide/docs/supported_ops.html)
-will help you put together GPU-powered data processing pipelines.
+## Repository layout
 
-## See any bugs?
-Feel free to post an issue here or in DALI's [github repository](https://github.com/NVIDIA/DALI).
+- `src/` - backend implementation, DALI execution engine, and build targets
+- `extern/Catch2/` - unit test framework
+- `benchmarks/` - benchmark scenarios and Triton model repositories
+- `docs/` - backend and model configuration documentation
+- `qa/` - Triton QA tests and client examples
+- `python/dali_backend/test_utils/` - Python client utilities for backend testing
+- `DALI_VERSION` - default DALI version used during build
 
-## How to use?
+## Requirements
 
-1. DALI data pipeline is expressed within Triton as a
-[Model](https://github.com/triton-inference-server/server/blob/main/docs/user_guide/architecture.md#models-and-schedulers).
-To create such Model, you have to put together a [DALI
-Pipeline](https://docs.nvidia.com/deeplearning/dali/master-user-guide/docs/examples/getting%20started.html#Pipeline)
-in Python. Then, you have to serialize it (by calling the
-[Pipeline.serialize](https://docs.nvidia.com/deeplearning/dali/master-user-guide/docs/pipeline.html#nvidia.dali.pipeline.Pipeline.serialize)
-method) or use the [Autoserialization](#Autoserialization) to generate a Model file. As an example, we'll use simple
-resizing pipeline:
+- CMake 3.18 or newer
+- C/C++ compiler with C++17 support
+- CUDA toolkit if GPU support is enabled
+- Python 3.10 for the DALI wheel environment
+- Network access to NVIDIA package index when downloading DALI
+- Triton Inference Server compatible with backend API `r21.05`
 
-        import nvidia.dali as dali
-        from nvidia.dali.plugin.triton import autoserialize
+## Build
 
-        @autoserialize 
-        @dali.pipeline_def(batch_size=256, num_threads=4, device_id=0)
-        def pipe():
-            images = dali.fn.external_source(device="cpu", name="DALI_INPUT_0")
-            images = dali.fn.image_decoder(images, device="mixed")
-            images = dali.fn.resize(images, resize_x=224, resize_y=224)
-            return images
+From the repository root:
 
-1. Model file shall be incorporated in Triton's [Model
-Repository](https://github.com/triton-inference-server/server/blob/main/docs/user_guide/model_repository.md).
-Here's the example:
+```bash
+mkdir -p build
+cd build
+cmake .. \
+  -DTRITON_ENABLE_GPU=ON \
+  -DTRITON_DALI_SKIP_DOWNLOAD=OFF \
+  -DDALI_VERSION=2.0.0 \
+  -DCMAKE_INSTALL_PREFIX=/opt/triton
+cmake --build . --target triton-dali-backend
+```
 
-        model_repository
-        └── dali
-            ├── 1
-            │   └── model.dali
-            └── config.pbtxt
+### Build options
 
-1. As it's typical in Triton, your DALI Model file shall be named `model.dali`.
-You can override this name in the model configuration, by setting `default_model_filename` option.
-Here's the whole `config.pbtxt` we use for the `ResizePipeline` example:
+- `TRITON_ENABLE_GPU=ON|OFF` - enable or disable GPU support
+- `TRITON_DALI_SKIP_DOWNLOAD=ON|OFF` - skip automatic DALI download and use a preinstalled DALI package
+- `DDALI_VERSION=<version>` - explicit DALI wheel version
+- `DALI_DOWNLOAD_PKG_NAME=nvidia-dali-cuda<major>0` - custom DALI package name
+- `DALI_EXTRA_INDEX_URL` - alternate wheel index URL
+- `DALI_DOWNLOAD_EXTRA_OPTIONS` - extra options for the DALI wheel installation command
 
-        name: "dali"
-        backend: "dali"
-        max_batch_size: 256
-        input [
-        {
-            name: "DALI_INPUT_0"
-            data_type: TYPE_UINT8
-            dims: [ -1 ]
-        }
-        ]
+If `TRITON_DALI_SKIP_DOWNLOAD=OFF`, the build reads `DALI_VERSION` from the repository file when `DDALI_VERSION` is not provided.
 
-        output [
-        {
-            name: "DALI_OUTPUT_0"
-            data_type: TYPE_UINT8
-            dims: [ 224, 224, 3 ]
-        }
-        ]
+## Install
 
-You can omit writing most of the configuration file if you specify information about the
-inputs, outputs and max batch size in the pipeline definition.
-Refer to [Configuration auto-complete](#Configuration-auto-complete) for the details about this feature.
+```bash
+cmake --install . --prefix /opt/triton
+```
 
-## Configuration auto-complete
+The backend library is installed under:
 
-To simplify the model deployment, Triton Server can infer parts of the
-configuration file from the model file itself. In case of DALI backend, the information
-about the inputs, outputs and the max batch size can be specified in the pipeline definition
-and does not need to be repeated in the configuration file. Below you can see how to include the
-configuration info in the Python pipeline definition:
+```text
+<install-prefix>/backends/dali
+```
 
-    import nvidia.dali as dali
-    from nvidia.dali.plugin.triton import autoserialize
-    import nvidia.dali.types as types
+## Usage
 
-    @autoserialize
-    @dali.pipeline_def(batch_size=256, num_threads=4, device_id=0, output_dtype=[types.UINT8], output_ndim=[3])
-    def pipe():
-        images = dali.fn.external_source(device="cpu", name="DALI_INPUT_0", dtype=types.UINT8, ndim=1)
-        images = dali.fn.image_decoder(images, device="mixed")
-        images = dali.fn.resize(images, resize_x=224, resize_y=224)
-        return images
+Copy or link the installed backend into Triton Server's `backends/` directory, then start Triton with your model repository.
 
-As you can see, we added `dtype` and `ndim` (number of dimensions) arguments to the external source operator. They provide the information needed to
-fill the `inputs` field in the configuration file. To fill the `outputs` field, we added the `output_dtype` and `output_ndim` arguments to the pipeline definition. Those are expected to be lists with a value for each output.
+```bash
+tritonserver --model-repository /models --backend-config=dali,release_after_unload=true
+```
 
-This way we can limit the configuration file to just naming the model and specifying the DALI backend:
+### Model configuration
 
-    name: "dali"
-    backend: "dali"
+Use Triton `config.pbtxt` files for DALI models. See `docs/config.md` for supported parameters and backend options, including:
 
-### Partial configuration
-You can still provide some of the information if it is not present in the pipeline definition
-or to override some of the values. For example, you can use the configuration file
-to give new names to the model outputs which might be useful when using them later in an ensemble model.
-You can also overwrite the max batch size. The configuration file for the pipeline defined above could
-look like this:
+- `num_threads`
+- `split_along_outer_axis`
+- `release_after_unload`
 
-    name: "dali"
-    backend: "dali"
-    max_batch_size: 128
+### Backend configuration
 
-    output [
-    {
-        name: "DALI_OUTPUT_0"
-        dims: [ 224, 224, 3 ]
-    }
-    ]
+To free DALI memory on model unload, pass:
 
-Such configuration file overwrites the max batch size value to 128. It also renames the pipeline output
-to `"DALI_OUTPUT_0"` and specifies its shape to be `(224, 224, 3)`.
+```bash
+tritonserver --model-repository /models --backend-config=dali,release_after_unload=true
+```
 
-Refer [DALI model configuration file](docs/config.md) documentation for details on model parameters that can specified in the configuation file.
+## Testing
 
-## Autoserialization
+Build the unit tests and run the generated binary:
 
-When using DALI Backend in Triton, user has to provide a DALI model in the Model Repository.
-A canonical way of expressing a model is to include a serialized DALI model file there and
-naming the file properly (``model.dali`` by default). The issue that arises from storing model
-in a serialized file is that, after serialization, the model is obscure and almost impossible
-to read anymore. Autoserialization feature allows user to express the model in Python code in
-the model repository. With the Python-defined model, DALI Backend uses internal serialization
-mechanism and exempts user from manual serialization.
+```bash
+cmake --build . --target unittests
+./unittests
+```
 
-To use the autoserialization feature, user needs to put a Python-definition of the DALI pipeline
-inside the model file (``model.dali`` by default, but the default file name can be configured
-in the ``config.pbtxt``). Such pipeline definition has to be decorated with ``@autoserialize``,
-e.g.:
+## Benchmarks and QA
 
-    import nvidia.dali as dali
+- `benchmarks/` contains benchmarking examples and Triton performance analyzer scenarios
+- `qa/` contains verification clients for model behavior and backend regressions
 
-    @dali.plugin.triton.autoserialize
-    @dali.pipeline_def(batch_size=3, num_threads=1, device_id=0)
-    def pipe():
-        '''
-        An identity pipeline with autoserialization enabled
-        '''
-        data = dali.fn.external_source(device="cpu", name="DALI_INPUT_0")
-        return data
+## Notes
 
+- Triton backend API version is pinned to `r21.05`
+- The build fetches Triton `common`, `core`, and `backend` repositories via `FetchContent`
+- Default DALI version is `2.0.0`
 
-Proper DALI pipeline definition in Python, together with autoserialization, shall meet the
-following conditions:
-1. Only a ``pipeline_def`` can be decorated with ``autoserialize``.
-2. Only one pipeline definition may be decorated with ``autoserialize`` in a given model version.
+## License
 
-While loading a model file, DALI Backend follows the precedence:
-1. First, DALI Backend tries to load a serialized model from the user-specified model location in ``default_model_filename`` property (``model.dali`` if not specified explicitly);
-2. If the previous fails, DALI Backend tries to load and autoserialize a Python pipeline
-definition from the user-specified model location. **Important**: In this case we require, that the file name with the model definition ends with ``.py``, e.g. ``mymodel.py``;
-3. If the previous fails, DALI Backend tries to load and autoserialize a Python pipeline
-definition from the ``dali.py`` file in a given model version.
-
-If you did not tweak a model path definition in the `config.pbtxt` file, you should follow the rule of thumb:
-1. If you have a serialized pipeline, call the file `model.dali` and put it into the model repository,
-2. If you have a python definition of a pipeline, which shall be autoserialized, call it `dali.py`.
-
-## Tips & Tricks:
-1. Currently, the only way to pass an input to the DALI pipeline from Triton is to use the `fn.external_source` operator.
-Therefore, there's a high chance, that you'll want to use it to feed the encoded images (or any other data) into DALI.
-2. Give your `fn.external_source` operator the same name you give to the Input in `config.pbtxt`.
-
-## Known limitations:
-1. DALI's `ImageDecoder` accepts data only from the CPU - keep this in mind when putting together your DALI pipeline.
-1. Triton accepts only homogeneous batch shape. Feel free to pad your batch of encoded images with zeros
-1. Due to DALI limitations, you might observe unnaturally increased memory consumption when
-defining instance group for DALI model with higher `count` than 1. We suggest using default instance
-group for DALI model.
-
-
-## How to build?
-
-### Docker build <a name="docker_build"></a>
-Building DALI Backend with docker is as simple as:
-
-    git clone --recursive https://github.com/triton-inference-server/dali_backend.git
-    cd dali_backend
-    docker build -f docker/Dockerfile.release -t tritonserver:dali-latest .
-
-And `tritonserver:dali-latest` becomes your new `tritonserver` docker image
-
-### Bare metal
-#### Prerequisites
-To build `dali_backend` you'll need `CMake 3.17+`
-#### Using fresh DALI release
-On the event you'd need to use newer DALI version than it's provided in `tritonserver` image,
-you can use DALI's [nightly builds](https://docs.nvidia.com/deeplearning/dali/user-guide/docs/installation.html#nightly-and-weekly-release-channels).
-Just install whatever DALI version you like using pip (refer to the link for more info how to do it).
-In this case, while building `dali_backend`, you'd need to pass `-D TRITON_SKIP_DALI_DOWNLOAD=ON`
-option to your CMake build. `dali_backend` will find the latest DALI installed in your system and
-use this particular version.
-#### Building
-Building DALI Backend is really straightforward. One thing to remember is to clone
-`dali_backend` repository with all the submodules:
-
-    git clone --recursive https://github.com/triton-inference-server/dali_backend.git
-    cd dali_backend
-    mkdir build
-    cd build
-    cmake ..
-    make
-
-The building process will generate `unittest` executable.
-You can use it to run unit tests for DALI Backend
+This project is licensed under the MIT License.
